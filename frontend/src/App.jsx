@@ -11,6 +11,7 @@ import { getCurrentUser, onAuthChange, realSignOut, supabaseConfigured } from '.
 export default function App() {
   const [view, setView] = useState('landing') // landing | login | student | kitchen | admin
   const [loginRole, setLoginRole] = useState('student')
+  const [loginMode, setLoginMode] = useState('login') // login | register
   const [user, setUser] = useState(null)
   const [menu, setMenu] = useState(MENU_ITEMS)
   const [slots, setSlots] = useState(INITIAL_SLOTS)
@@ -40,7 +41,9 @@ export default function App() {
     setView(user.role === 'kitchen' ? 'kitchen' : user.role === 'admin' ? 'admin' : 'student')
   }
 
-  function goLogin(role) { setLoginRole(role); setView('login') }
+  function goLogin(role) { setLoginRole(role); setLoginMode('login'); setView('login') }
+  // Dedicated auth page, opened in Sign Up mode (name / email / password only).
+  function goRegister(role) { setLoginRole(role); setLoginMode('register'); setView('login') }
   function handleLogin(u) {
     setUser(u)
     setView(u.role === 'kitchen' ? 'kitchen' : u.role === 'admin' ? 'admin' : 'student')
@@ -96,19 +99,23 @@ export default function App() {
 
   return (
     <div>
-      <header className="topbar">
-        <div className="brand">Queue<span>Pulse</span></div>
-        <nav>
-          <button className={`navbtn ${view === 'landing' ? 'active' : ''}`} onClick={() => setView('landing')}>Home</button>
-          {user && <button className="navbtn" onClick={goDashboard}>Go to dashboard</button>}
-          {!user && <button className="navbtn" onClick={() => goLogin('student')}>Log in</button>}
-          {user && <button className="navbtn" onClick={logout}>Log out ({user.name})</button>}
-        </nav>
-      </header>
-      <main className="wrap">
+      {/* The premium landing page has its own navbar/footer, so the legacy
+          topbar is hidden on the landing view to avoid a double header. */}
+      {view !== 'landing' && (
+        <header className="topbar">
+          <div className="brand">Queue<span>Pulse</span></div>
+          <nav>
+            <button className={`navbtn ${view === 'landing' ? 'active' : ''}`} onClick={() => setView('landing')}>Home</button>
+            {user && <button className="navbtn" onClick={goDashboard}>Go to dashboard</button>}
+            {!user && <button className="navbtn" onClick={() => goLogin('student')}>Log in</button>}
+            {user && <button className="navbtn" onClick={logout}>Log out ({user.name})</button>}
+          </nav>
+        </header>
+      )}
+      <main className={view === 'landing' ? 'pl-main' : 'wrap'}>
         {notice && <div className="success" role="status">{notice} <button className="btn ghost small" style={{ float: 'right' }} onClick={() => setNotice('')}>Dismiss</button></div>}
-        {view === 'landing' && <Landing onLogin={goLogin} slots={slots} user={user} onGoDashboard={goDashboard} />}
-        {view === 'login' && <Login role={loginRole} onLogin={handleLogin} onBack={() => setView('landing')} />}
+        {view === 'landing' && <Landing onLogin={goLogin} onRegister={goRegister} slots={slots} user={user} onGoDashboard={goDashboard} />}
+        {view === 'login' && <Login role={loginRole} initialMode={loginMode} onLogin={handleLogin} onBack={() => setView('landing')} />}
         {view === 'student' && user && (
           <StudentView user={user} menu={menu} slots={slots} orders={orders} cart={cart} setCart={setCart}
             onPlaceOrder={handlePlaceOrder} onCancelOrder={handleCancelOrder} onFillSlot={handleFillSlot}
@@ -126,9 +133,11 @@ export default function App() {
         {(view === 'student' || view === 'kitchen' || view === 'admin') && !user && (
           <div className="card"><p>Please log in first.</p><button className="btn" onClick={() => goLogin('student')}>Log in</button></div>
         )}
-        <footer className="muted" style={{ marginTop: 24 }}>
-          QueuePulse 1.0 · React + Vite + Supabase (Postgres) · {supabaseConfigured ? 'Supabase connected' : 'Demo mode — seeded data, no Supabase required'} · All demo data is fictional.
-        </footer>
+        {view !== 'landing' && (
+          <footer className="muted" style={{ marginTop: 24 }}>
+            QueuePulse 1.0 · React + Vite + Supabase (Postgres) · {supabaseConfigured ? 'Supabase connected' : 'Demo mode — seeded data, no Supabase required'} · All demo data is fictional.
+          </footer>
+        )}
       </main>
     </div>
   )
