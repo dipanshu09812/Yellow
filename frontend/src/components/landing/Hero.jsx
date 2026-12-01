@@ -1,7 +1,7 @@
 import React from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowRight, Bell, CheckCircle2, Clock3, Flame, TrendingDown, Zap } from 'lucide-react'
-import { FOOD_IMAGES } from './images.js'
+import { HERO_FOOD_IMAGE } from './images.js'
 
 const fadeUp = {
   hidden: { opacity: 0, y: 24 },
@@ -136,14 +136,14 @@ export default function Hero({ onLogin, onRegister, user, onGoDashboard, slots }
           <Float delay={1.6}>
             <div className="pl-mock-card pl-food-mini">
               <img
-                src={FOOD_IMAGES.samosa.src}
-                alt="Crispy samosa"
+                src={HERO_FOOD_IMAGE.src}
+                alt={HERO_FOOD_IMAGE.alt}
                 loading="lazy"
                 onError={(e) => { e.currentTarget.style.display = 'none' }}
               />
               <div>
-                <p className="pl-mock-strong">Crispy Samosa</p>
-                <p className="pl-mock-sub">₹20 · 5 min prep</p>
+                <p className="pl-mock-strong">Paneer Sandwich</p>
+                <p className="pl-mock-sub">₹60 · 6 min prep</p>
               </div>
               <span className="pl-tag pl-tag-orange"><Flame size={13} aria-hidden="true" /> Popular</span>
             </div>
