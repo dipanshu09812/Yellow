@@ -1,0 +1,130 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import Landing from './components/Landing.jsx'
+import Login from './components/Login.jsx'
+import StudentView from './components/StudentView.jsx'
+import KitchenView from './components/KitchenView.jsx'
+import AdminView from './components/AdminView.jsx'
+import { DEMO_USERS, INITIAL_ORDERS, INITIAL_SLOTS, MENU_ITEMS } from './data/seed.js'
+import { canTransition, placeOrder } from './lib/analytics.js'
+import { getCurrentUser, onAuthChange, realSignOut, supabaseConfigured } from './supabaseClient.js'
+
+export default function App() {
+  const [view, setView] = useState('landing') // landing | login | student | kitchen | admin
+  const [loginRole, setLoginRole] = useState('student')
+  const [user, setUser] = useState(null)
+  const [menu, setMenu] = useState(MENU_ITEMS)
+  const [slots, setSlots] = useState(INITIAL_SLOTS)
+  const [orders, setOrders] = useState(INITIAL_ORDERS)
+  const [cart, setCart] = useState([{ ...MENU_ITEMS[0], qty: 1 }])
+  const [lastResult, setLastResult] = useState(null)
+  const [nextToken, setNextToken] = useState(1042)
+  const [notice, setNotice] = useState('')
+
+  const activeOrder = useMemo(() => orders.find((o) => ['PLACED', 'ACCEPTED', 'PREPARING', 'READY'].includes(o.status)), [orders])
+
+  // Restore a real Supabase session on load, and keep it in sync.
+  // Landing-first: restoring a session must NOT redirect away from the
+  // landing page. Logged-in users stay on landing and get a
+  // "Go to dashboard" button; only sign-in / sign-up redirect to a dashboard.
+  useEffect(() => {
+    let unsub = () => {}
+    getCurrentUser().then((u) => { if (u) setUser(u) }).catch(() => {})
+    unsub = onAuthChange((u) => { if (!u) setUser(null) })
+    return unsub
+  }, [])
+
+  function goDashboard() {
+    if (!user) { goLogin('student'); return }
+    setView(user.role === 'kitchen' ? 'kitchen' : user.role === 'admin' ? 'admin' : 'student')
+  }
+
+  function goLogin(role) { setLoginRole(role); setView('login') }
+  function handleLogin(u) {
+    setUser(u)
+    setView(u.role === 'kitchen' ? 'kitchen' : u.role === 'admin' ? 'admin' : 'student')
+    setNotice(`Signed in as ${u.name} (${u.role}). ${u.auth ? 'Real Supabase Auth.' : supabaseConfigured ? 'Supabase connected.' : 'Demo mode — Supabase not configured.'}`)
+  }
+  async function logout() {
+    await realSignOut().catch(() => {})
+    setUser(null); setCart([]); setLastResult(null); setView('landing')
+  }
+
+  function handlePlaceOrder(slotId) {
+    const slot = slots.find((s) => s.id === slotId)
+    const result = placeOrder({ cart, slot, slots, orders, nextToken })
+    setLastResult(result)
+    if (!result.ok) return
+    // Atomic-style update: only bump the slot when the order is created.
+    setOrders([result.order, ...orders])
+    setSlots(slots.map((s) => s.id === slot.id ? { ...s, booked: s.booked + 1 } : s))
+    setMenu(menu.map((m) => {
+      const line = cart.find((c) => c.id === m.id)
+      return line ? { ...m, stock: Math.max(0, m.stock - line.qty) } : m
+    }))
+    setNextToken(nextToken + 1)
+    setCart([])
+  }
+
+  function handleStatusChange(orderId, to) {
+    const order = orders.find((o) => o.id === orderId)
+    if (!order) return
+    if (!canTransition(order.status, to)) {
+      setNotice(`Invalid transition blocked: ${order.status} → ${to} is not allowed.`)
+      return
+    }
+    const now = new Date().toISOString()
+    setOrders(orders.map((o) => o.id === orderId ? { ...o, status: to, history: [...o.history, { status: to, at: now }] } : o))
+    setNotice(`${order.token} moved to ${to}.`)
+  }
+
+  function handleCancelOrder(orderId) {
+    const order = orders.find((o) => o.id === orderId)
+    if (!order || !['PLACED', 'ACCEPTED'].includes(order.status)) { setNotice('Only PLACED / ACCEPTED orders can be cancelled.'); return }
+    setOrders(orders.map((o) => o.id === orderId ? { ...o, status: 'CANCELLED', history: [...o.history, { status: 'CANCELLED', at: new Date().toISOString() }] } : o))
+    setSlots(slots.map((s) => s.id === order.slotId ? { ...s, booked: Math.max(0, s.booked - 1) } : s))
+    setNotice(`${order.token} cancelled — slot capacity released.`)
+  }
+
+  // Demo helper for the mandatory scenario: fill 1:00–1:15 PM to 30/30.
+  function handleFillSlot() {
+    setSlots(slots.map((s) => s.id === 'slot-1300' ? { ...s, booked: s.capacity } : s))
+    setLastResult(null)
+    setNotice('Demo: 1:00–1:15 PM slot is now 30/30 FULL. Try placing an order on it — it will be refused and 1:15–1:30 PM will be suggested.')
+  }
+
+  return (
+    <div>
+      <header className="topbar">
+        <div className="brand">Queue<span>Pulse</span></div>
+        <nav>
+          <button className={`navbtn ${view === 'landing' ? 'active' : ''}`} onClick={() => setView('landing')}>Home</button>
+          {user && <button className="navbtn" onClick={goDashboard}>Go to dashboard</button>}
+          {!user && <button className="navbtn" onClick={() => goLogin('student')}>Log in</button>}
+          {user && <button className="navbtn" onClick={logout}>Log out ({user.name})</button>}
+        </nav>
+      </header>
+      <main className="wrap">
+        {notice && <div className="success" role="status">{notice} <button className="btn ghost small" style={{ float: 'right' }} onClick={() => setNotice('')}>Dismiss</button></div>}
+        {view === 'landing' && <Landing onLogin={goLogin} slots={slots} user={user} onGoDashboard={goDashboard} />}
+        {view === 'login' && <Login role={loginRole} onLogin={handleLogin} onBack={() => setView('landing')} />}
+        {view === 'student' && user && (
+          <StudentView user={user} menu={menu} slots={slots} orders={orders} cart={cart} setCart={setCart}
+            onPlaceOrder={handlePlaceOrder} onCancelOrder={handleCancelOrder} onFillSlot={handleFillSlot}
+            lastResult={lastResult} activeOrder={activeOrder} onRate={(id, stars) => setNotice(`Thanks — ${stars}★ recorded for that order.`)} />
+        )}
+        {view === 'kitchen' && user && (
+          <KitchenView orders={orders} slots={slots} onStatusChange={handleStatusChange} onVerifyToken={(id) => handleStatusChange(id, 'COLLECTED')} />
+        )}
+        {view === 'admin' && user && (
+          <AdminView menu={menu} setMenu={setMenu} slots={slots} setSlots={setSlots} orders={orders} users={DEMO_USERS} />
+        )}
+        {(view === 'student' || view === 'kitchen' || view === 'admin') && !user && (
+          <div className="card"><p>Please log in first.</p><button className="btn" onClick={() => goLogin('student')}>Log in</button></div>
+        )}
+        <footer className="muted" style={{ marginTop: 24 }}>
+          QueuePulse 1.0 · React + Vite + Supabase (Postgres) · {supabaseConfigured ? 'Supabase connected' : 'Demo mode — seeded data, no Supabase required'} · All demo data is fictional.
+        </footer>
+      </main>
+    </div>
+  )
+}

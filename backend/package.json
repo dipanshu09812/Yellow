@@ -1,0 +1,1 @@
+{"dependencies":{"@supabase/supabase-js":"^2.45.0","cors":"^2.8.5","dotenv":"^16.4.5","express":"^4.19.2"},"description":"QueuePulse backend — Express.js API over Supabase Postgres (no MongoDB)","engines":{"node":">=18"},"name":"queuepulse-backend","private":true,"scripts":{"dev":"node --watch src/server.js","start":"node src/server.js"},"type":"module","version":"1.0.0"}
