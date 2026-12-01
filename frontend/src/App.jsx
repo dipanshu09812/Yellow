@@ -6,6 +6,7 @@ import KitchenView from './components/KitchenView.jsx'
 import AdminView from './components/AdminView.jsx'
 import { DEMO_USERS, INITIAL_ORDERS, INITIAL_SLOTS, MENU_ITEMS } from './data/seed.js'
 import { canTransition, placeOrder } from './lib/analytics.js'
+import { fetchOrdersFromSupabase, fetchSlotsFromSupabase, releaseSlot, reserveSlot, saveOrderToSupabase, updateOrderStatusInSupabase } from './lib/supabaseOrders.js'
 import { getCurrentUser, onAuthChange, realSignOut, supabaseConfigured } from './supabaseClient.js'
 
 export default function App() {
@@ -36,6 +37,40 @@ export default function App() {
     return unsub
   }, [])
 
+  // Load today's real orders + live slot counts from Supabase (when
+  // configured) and merge them into the seeded demo data. Seeded data
+  // stays as the fallback when Supabase is absent or the fetch fails.
+  // Runs on app load and again after sign-in, so a returning student
+  // sees the orders they placed earlier.
+  async function loadSupabaseData() {
+    if (!supabaseConfigured) return
+    try {
+      const [dbOrders, dbSlots] = await Promise.all([
+        fetchOrdersFromSupabase().catch((e) => { console.error('load orders from Supabase failed:', e.message); return null }),
+        fetchSlotsFromSupabase().catch((e) => { console.error('load slots from Supabase failed:', e.message); return null })
+      ])
+      if (dbSlots) {
+        setSlots((prev) => prev.map((s) => {
+          const row = dbSlots.find((r) => r.id === s.id)
+          return row ? { ...s, booked: row.booked_count } : s
+        }))
+      }
+      if (dbOrders?.length) {
+        setOrders((prev) => {
+          const tokens = new Set(prev.map((o) => o.token))
+          const fresh = dbOrders.filter((o) => !tokens.has(o.token))
+          return [...fresh, ...prev]
+        })
+        // Keep tokens unique: continue past the highest token already
+        // stored in Supabase (token is UNIQUE in the orders table).
+        const maxToken = Math.max(1041, ...dbOrders.map((o) => parseInt(String(o.token).replace('QP-', ''), 10) || 0))
+        setNextToken(maxToken + 1)
+      }
+    } catch (e) { console.error('load Supabase data failed:', e.message) }
+  }
+
+  useEffect(() => { loadSupabaseData() }, [])
+
   function goDashboard() {
     if (!user) { goLogin('student'); return }
     setView(user.role === 'kitchen' ? 'kitchen' : user.role === 'admin' ? 'admin' : 'student')
@@ -48,19 +83,49 @@ export default function App() {
     setUser(u)
     setView(u.role === 'kitchen' ? 'kitchen' : u.role === 'admin' ? 'admin' : 'student')
     setNotice(`Signed in as ${u.name} (${u.role}). ${u.auth ? 'Real Supabase Auth.' : supabaseConfigured ? 'Supabase connected.' : 'Demo mode — Supabase not configured.'}`)
+    loadSupabaseData()
   }
   async function logout() {
     await realSignOut().catch(() => {})
     setUser(null); setCart([]); setLastResult(null); setView('landing')
   }
 
-  function handlePlaceOrder(slotId) {
+  // Every order is stored in Supabase (public.orders) with its pickup
+  // slot — the local order is created first so the UI responds instantly,
+  // then the row is inserted. If the insert fails the user is told
+  // plainly instead of silently pretending it saved.
+  async function handlePlaceOrder(slotId) {
     const slot = slots.find((s) => s.id === slotId)
+    if (!slot) { setLastResult({ ok: false, error: 'Pick a pickup slot first.' }); return }
+
+    // 1. Atomic DB reservation first (Supabase only). False = slot full
+    //    in the DB -> refuse + suggest the next free slot, as before.
+    //    RPC/network errors fall through to the local check so ordering
+    //    is never blocked by a Supabase hiccup.
+    if (supabaseConfigured) {
+      let reserved = null
+      try { reserved = await reserveSlot(slot.id) }
+      catch (e) { console.error('reserve_slot failed, using local capacity check:', e.message) }
+      if (reserved === false) {
+        const idx = slots.findIndex((s) => s.id === slot.id)
+        const suggested = slots.slice(idx + 1).find((s) => s.booked < s.capacity)
+          || slots.find((s) => s.booked < s.capacity && s.id !== slot.id)
+        setLastResult({ ok: false, error: 'SLOT_FULL', suggestedSlot: suggested || null })
+        return
+      }
+    }
+
+    // 2. Local order (same rules as before).
     const result = placeOrder({ cart, slot, slots, orders, nextToken, studentName: user?.name || 'Demo Student' })
-    setLastResult(result)
-    if (!result.ok) return
-    // Atomic-style update: only bump the slot when the order is created.
-    setOrders([result.order, ...orders])
+    if (!result.ok) {
+      // Local check refused (e.g. the demo "fill slot" button) after a
+      // successful DB reservation — undo the reservation.
+      if (supabaseConfigured) releaseSlot(slot.id)
+      setLastResult(result)
+      return
+    }
+    const order = { ...result.order, savedToSupabase: false }
+    setOrders([order, ...orders])
     setSlots(slots.map((s) => s.id === slot.id ? { ...s, booked: s.booked + 1 } : s))
     setMenu(menu.map((m) => {
       const line = cart.find((c) => c.id === m.id)
@@ -68,6 +133,18 @@ export default function App() {
     }))
     setNextToken(nextToken + 1)
     setCart([])
+
+    // 3. Persist to Supabase.
+    if (!supabaseConfigured) { setLastResult({ ...result, order }); return }
+    const saved = await saveOrderToSupabase(order, user)
+    if (saved.saved) {
+      setOrders((prev) => prev.map((o) => o.token === order.token ? { ...o, savedToSupabase: true } : o))
+      setLastResult({ ...result, order, supabaseSaved: true })
+    } else {
+      console.error('order NOT saved to Supabase:', saved.reason)
+      setLastResult({ ...result, order, supabaseSaved: false })
+      setNotice(`Order ${order.token} was placed, but it could NOT be saved to Supabase (${saved.reason}). Your order is only on this device — please show your token ${order.token} at the counter.`)
+    }
   }
 
   function handleStatusChange(orderId, to) {
@@ -80,6 +157,7 @@ export default function App() {
     const now = new Date().toISOString()
     setOrders(orders.map((o) => o.id === orderId ? { ...o, status: to, history: [...o.history, { status: to, at: now }] } : o))
     setNotice(`${order.token} moved to ${to}.`)
+    if (supabaseConfigured && order.savedToSupabase) updateOrderStatusInSupabase(order.token, to)
   }
 
   function handleCancelOrder(orderId) {
@@ -88,6 +166,10 @@ export default function App() {
     setOrders(orders.map((o) => o.id === orderId ? { ...o, status: 'CANCELLED', history: [...o.history, { status: 'CANCELLED', at: new Date().toISOString() }] } : o))
     setSlots(slots.map((s) => s.id === order.slotId ? { ...s, booked: Math.max(0, s.booked - 1) } : s))
     setNotice(`${order.token} cancelled — slot capacity released.`)
+    if (supabaseConfigured && order.savedToSupabase) {
+      releaseSlot(order.slotId)
+      updateOrderStatusInSupabase(order.token, 'CANCELLED')
+    }
   }
 
   // Demo helper for the mandatory scenario: fill 1:00–1:15 PM to 30/30.

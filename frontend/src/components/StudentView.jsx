@@ -146,6 +146,9 @@ export default function StudentView({ user, menu, slots, orders, cart, setCart, 
             ))}
             <p><strong>Total: {inr(total)}</strong></p>
             {lastResult && lastResult.ok && <div className="success" style={{ marginTop: 10 }}>Order placed! Token <strong>{lastResult.order.token}</strong> · Slot {lastResult.order.slotLabel}</div>}
+            {lastResult && lastResult.ok && lastResult.supabaseSaved === false && (
+              <div className="error" style={{ marginTop: 8 }}>This order was placed on this device but could NOT be saved to Supabase — it may not appear on the kitchen dashboard. Please show your token {lastResult.order.token} at the counter.</div>
+            )}
             {lastResult && lastResult.error && lastResult.error !== 'SLOT_FULL' && <div className="error" style={{ marginTop: 10 }}>{lastResult.error}</div>}
             <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
               <button className="btn orange" disabled={!cart.length} onClick={() => onPlaceOrder(slotId)}>Place order</button>
