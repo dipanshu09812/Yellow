@@ -1,15 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { motion, useInView, useReducedMotion } from 'framer-motion'
+import React, { useEffect, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { generateHistory30Days } from '../../data/seed.js'
 
 function CountUp({ to }) {
-  const ref = useRef(null)
-  const inView = useInView(ref, { once: true, margin: '-40px' })
   const reduce = useReducedMotion()
   const [value, setValue] = useState(0)
 
+  // Count up on mount, not on view: the strip sits low on the page and
+  // anchor jumps can skip past it, which used to leave it showing 0.
+  // By the time a visitor scrolls down here the count has finished.
   useEffect(() => {
-    if (!inView) return
     if (reduce) { setValue(to); return }
     const start = performance.now()
     const dur = 1100
@@ -21,9 +21,9 @@ function CountUp({ to }) {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [inView, to, reduce])
+  }, [reduce, to])
 
-  return <span ref={ref}>{value.toLocaleString('en-IN')}</span>
+  return <span>{value.toLocaleString('en-IN')}</span>
 }
 
 export default function Analytics({ slots }) {
@@ -51,8 +51,7 @@ export default function Analytics({ slots }) {
               key={s.label}
               className="pl-stat"
               initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-60px' }}
+              animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: i * 0.07 }}
             >
               <p className="pl-stat-value">{s.value}</p>

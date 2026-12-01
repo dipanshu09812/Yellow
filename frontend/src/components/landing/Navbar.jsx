@@ -37,9 +37,15 @@ export default function Navbar({ onLogin, onRegister, user, onGoDashboard }) {
   }, [])
 
   function goTo(id) {
+    const wasOpen = open
     setOpen(false)
     setActive(id)
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const scroll = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    // When the mobile menu is open it still covers the top of the page
+    // while it animates closed — wait for it to finish before scrolling,
+    // otherwise the target section lands underneath the menu.
+    if (wasOpen) setTimeout(scroll, 260)
+    else scroll()
   }
 
   return (
