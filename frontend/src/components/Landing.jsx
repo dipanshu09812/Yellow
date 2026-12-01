@@ -45,15 +45,24 @@ export default function Landing({ onLogin, slots, user, onGoDashboard }) {
   const live = slots || INITIAL_SLOTS
   const busiest = [...live].sort((a, b) => b.booked / b.capacity - a.booked / a.capacity)[0]
   const m = meterLevel(busiest)
+  const bookedTotal = live.reduce((s, x) => s + x.booked, 0)
+  const capacityTotal = live.reduce((s, x) => s + x.capacity, 0)
+  const workloadPct = capacityTotal ? Math.round((bookedTotal / capacityTotal) * 100) : 0
+  const calmest = [...live].sort((a, b) => (a.booked / a.capacity) - (b.booked / b.capacity))[0]
   const top = [...MENU_ITEMS].sort((a, b) => b.popularity - a.popularity).slice(0, 3)
   return (
     <div>
       {/* Hero */}
       <section className="hero">
-        <p className="pill" style={{ background: 'rgba(255,255,255,.18)', color: '#fff' }}>Smart Campus Canteen Management</p>
+        <p className="live-head" style={{ color: '#fff' }}><span className="live-dot" /> CANTEEN LIVE <span style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0, opacity: 0.85 }}>· Smart Campus Canteen Management</span></p>
         <h1>QueuePulse — skip the queue, not lunch.</h1>
         <p>Order ahead, pick a pickup slot, get a token, collect when it is ready. The kitchen cooks to demand, not guesswork — so 400 students at lunch never means a 20-minute queue.</p>
-        <p><span className={`dot ${m.cls}`}></span>Live meter right now: <strong>{m.label}</strong> — busiest slot {busiest.label} ({busiest.booked}/{busiest.capacity})</p>
+        <p><span className={`dot ${m.cls}`}></span>Live right now: <strong>{m.label}</strong> — busiest slot {busiest.label} ({busiest.booked}/{busiest.capacity}) · calmest slot {calmest.label}</p>
+        <div className="hero-stats">
+          <div><div className="muted" style={{ color: '#cbd5e1' }}>Orders today</div><strong style={{ fontSize: 22 }}>{bookedTotal}</strong></div>
+          <div><div className="muted" style={{ color: '#cbd5e1' }}>Kitchen workload</div><strong style={{ fontSize: 22 }}>{workloadPct}%</strong></div>
+          <div><div className="muted" style={{ color: '#cbd5e1' }}>Slots booked</div><strong style={{ fontSize: 22 }}>{bookedTotal}/{capacityTotal}</strong></div>
+        </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
           {user ? (
             <>

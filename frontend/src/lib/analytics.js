@@ -24,11 +24,16 @@ export function nextStatus(status) {
 
 // Returns { ok, order?, error?, suggestedSlot? } — mirrors the Supabase
 // reserve_slot() behaviour in database/supabase/schema.sql (atomic conditional update).
-export function placeOrder({ cart, slot, slots, orders, nextToken }) {
+export function placeOrder({ cart, slot, slots, orders, nextToken, studentName = 'Demo Student' }) {
   if (!cart.length) return { ok: false, error: 'Cart is empty.' }
   if (!slot) return { ok: false, error: 'Pick a pickup slot first.' }
   if (slot.booked >= slot.capacity) {
-    const suggested = slots.find((s) => s.booked < s.capacity && s.id !== slot.id)
+    // Suggest the next free slot AFTER the full one in time order (the
+    // PRD demo expects 1:15-1:30 after 1:00-1:15 fills), falling back to
+    // the earliest free slot if every later slot is full.
+    const idx = slots.findIndex((s) => s.id === slot.id)
+    const suggested = slots.slice(idx + 1).find((s) => s.booked < s.capacity)
+      || slots.find((s) => s.booked < s.capacity && s.id !== slot.id)
     return { ok: false, error: 'SLOT_FULL', suggestedSlot: suggested || null }
   }
   const items = cart.map((c) => ({ menuItemId: c.id, name: c.name, price: c.price, qty: c.qty }))
@@ -36,7 +41,7 @@ export function placeOrder({ cart, slot, slots, orders, nextToken }) {
   const order = {
     id: `o-${Date.now()}`,
     token: `QP-${nextToken}`,
-    studentName: 'Demo Student',
+    studentName,
     items,
     total,
     slotId: slot.id,

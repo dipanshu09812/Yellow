@@ -21,7 +21,7 @@ router.post('/', requireAuth, async (req, res, next) => {
     if (slot.booked_count >= slot.capacity) {
       const { data: next } = await db.from(TABLES.pickupSlots).select('*')
         .order('start_time', { ascending: true })
-      const suggested = (next || []).find((s) => s.booked_count < s.capacity && s.id !== pickupSlotId)
+      const suggested = suggestNextSlot(next || [], pickupSlotId)
       return res.status(409).json({ error: 'SLOT_FULL', suggestedSlot: suggested || null })
     }
 
@@ -30,12 +30,19 @@ router.post('/', requireAuth, async (req, res, next) => {
     const reservedOk = Array.isArray(reserved) ? reserved.length > 0 : reserved === true
     if (rpcErr || !reservedOk) {
       const { data: next } = await db.from(TABLES.pickupSlots).select('*').order('start_time', { ascending: true })
-      const suggested = (next || []).find((s) => s.booked_count < s.capacity && s.id !== pickupSlotId)
+      const suggested = suggestNextSlot(next || [], pickupSlotId)
       return res.status(409).json({ error: 'SLOT_FULL', suggestedSlot: suggested || null })
     }
 
     const subtotal = items.reduce((sum, i) => sum + Number(i.price || 0) * Number(i.quantity || i.qty || 1), 0)
-    const token = nextToken()
+    // Token must be unique in the DB: derive it from the highest existing
+    // token instead of an in-memory counter (which restarts at QP-1042 on
+    // every deploy and would collide with the unique token constraint).
+    let token = 'QP-1042'
+    const { data: last } = await db.from(TABLES.orders).select('token').order('created_at', { ascending: false }).limit(1)
+    const lastNum = last && last[0] ? parseInt(String(last[0].token).replace(/^QP-/, ''), 10) : NaN
+    if (Number.isFinite(lastNum)) token = `QP-${lastNum + 1}`
+    else token = nextToken()
     const order = {
       token,
       student_id: req.user.id,
@@ -59,6 +66,15 @@ router.post('/', requireAuth, async (req, res, next) => {
     return res.status(201).json(data)
   } catch (err) { return next(err) }
 })
+
+// Next free slot AFTER the full one in time order (1:15-1:30 after
+// 1:00-1:15 fills), falling back to the earliest free slot.
+function suggestNextSlot(slots, fullSlotId) {
+  const idx = slots.findIndex((s) => s.id === fullSlotId)
+  return slots.slice(idx + 1).find((s) => s.booked_count < s.capacity)
+    || slots.find((s) => s.booked_count < s.capacity && s.id !== fullSlotId)
+    || null
+}
 
 function slotLabel(slot) {
   return `${String(slot.start_time).slice(0, 5)}–${String(slot.end_time).slice(0, 5)}`

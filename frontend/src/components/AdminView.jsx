@@ -3,7 +3,7 @@ import { CATEGORIES, FORECAST_TOMORROW, MENU_ITEMS, generateHistory30Days } from
 import { supabaseConfigured, supabaseUrl } from '../supabaseClient.js'
 import { inr } from '../lib/analytics.js'
 
-export default function AdminView({ menu, setMenu, slots, setSlots, orders, users }) {
+export default function AdminView({ menu, setMenu, slots, setSlots, orders, users, setUsers }) {
   const [tab, setTab] = useState('analytics')
   const [newName, setNewName] = useState('')
   const [newPrice, setNewPrice] = useState('')
@@ -101,15 +101,23 @@ export default function AdminView({ menu, setMenu, slots, setSlots, orders, user
 
       {tab === 'inventory' && (
         <div className="card"><h3>Inventory</h3>
+          <p className="muted">Edit the available quantity to restock — low items (under 60) are flagged for reorder.</p>
           <table><thead><tr><th>Item</th><th>Available</th><th>Reorder threshold</th><th>Status</th></tr></thead>
-          <tbody>{menu.map((m) => <tr key={m.id}><td>{m.name}</td><td>{m.stock}</td><td>60</td><td>{m.stock < 60 ? <span className="pill red">LOW — reorder</span> : <span className="pill green">OK</span>}</td></tr>)}</tbody></table>
+          <tbody>{menu.map((m) => <tr key={m.id}><td>{m.name}</td>
+            <td><input type="number" value={m.stock} onChange={(e) => updateStock(m.id, e.target.value)} style={{ width: 80 }} /></td>
+            <td>60</td><td>{m.stock < 60 ? <span className="pill red">LOW — reorder</span> : <span className="pill green">OK</span>}</td></tr>)}</tbody></table>
         </div>
       )}
 
       {tab === 'users' && (
         <div className="card"><h3>User management</h3>
+          <p className="muted">Change a user&apos;s role to move them between student, kitchen and admin. (Seeded demo users — real accounts are managed in Supabase Auth.)</p>
           <table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>ID</th></tr></thead>
-          <tbody>{users.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{u.role}</td><td>{u.studentId || '—'}</td></tr>)}</tbody></table>
+          <tbody>{users.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td>
+            <td><select value={u.role} onChange={(e) => setUsers(users.map((x) => x.id === u.id ? { ...x, role: e.target.value } : x))}>
+              <option value="student">student</option><option value="kitchen">kitchen</option><option value="admin">admin</option>
+            </select></td>
+            <td>{u.studentId || '—'}</td></tr>)}</tbody></table>
         </div>
       )}
 

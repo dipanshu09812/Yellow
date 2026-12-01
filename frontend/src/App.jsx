@@ -19,8 +19,10 @@ export default function App() {
   const [lastResult, setLastResult] = useState(null)
   const [nextToken, setNextToken] = useState(1042)
   const [notice, setNotice] = useState('')
+  const [users, setUsers] = useState(DEMO_USERS)
 
-  const activeOrder = useMemo(() => orders.find((o) => ['PLACED', 'ACCEPTED', 'PREPARING', 'READY'].includes(o.status)), [orders])
+  // Active order is per-user: a student only ever sees their own live order.
+  const activeOrder = useMemo(() => orders.find((o) => o.studentName === user?.name && ['PLACED', 'ACCEPTED', 'PREPARING', 'READY'].includes(o.status)), [orders, user])
 
   // Restore a real Supabase session on load, and keep it in sync.
   // Landing-first: restoring a session must NOT redirect away from the
@@ -51,7 +53,7 @@ export default function App() {
 
   function handlePlaceOrder(slotId) {
     const slot = slots.find((s) => s.id === slotId)
-    const result = placeOrder({ cart, slot, slots, orders, nextToken })
+    const result = placeOrder({ cart, slot, slots, orders, nextToken, studentName: user?.name || 'Demo Student' })
     setLastResult(result)
     if (!result.ok) return
     // Atomic-style update: only bump the slot when the order is created.
@@ -110,13 +112,16 @@ export default function App() {
         {view === 'student' && user && (
           <StudentView user={user} menu={menu} slots={slots} orders={orders} cart={cart} setCart={setCart}
             onPlaceOrder={handlePlaceOrder} onCancelOrder={handleCancelOrder} onFillSlot={handleFillSlot}
-            lastResult={lastResult} activeOrder={activeOrder} onRate={(id, stars) => setNotice(`Thanks — ${stars}★ recorded for that order.`)} />
+            lastResult={lastResult} activeOrder={activeOrder} onRate={(id, stars) => {
+              setOrders(orders.map((o) => o.id === id ? { ...o, rating: stars } : o))
+              setNotice(`Thanks — ${stars}★ recorded for that order.`)
+            }} />
         )}
         {view === 'kitchen' && user && (
           <KitchenView orders={orders} slots={slots} onStatusChange={handleStatusChange} onVerifyToken={(id) => handleStatusChange(id, 'COLLECTED')} />
         )}
         {view === 'admin' && user && (
-          <AdminView menu={menu} setMenu={setMenu} slots={slots} setSlots={setSlots} orders={orders} users={DEMO_USERS} />
+          <AdminView menu={menu} setMenu={setMenu} slots={slots} setSlots={setSlots} orders={orders} users={users} setUsers={setUsers} />
         )}
         {(view === 'student' || view === 'kitchen' || view === 'admin') && !user && (
           <div className="card"><p>Please log in first.</p><button className="btn" onClick={() => goLogin('student')}>Log in</button></div>
